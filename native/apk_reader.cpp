@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <sys/stat.h>
+#include <zlib.h>
 
 static uint16_t read16(const unsigned char* p) {
     return p[0] | (p[1] << 8);
@@ -17,21 +19,61 @@ static uint32_t read32(const unsigned char* p) {
            (p[3] << 24);
 }
 
-extern "C"
-JNIEXPORT jstring JNICALL
-Java_com_apk2psp_MainActivity_analyzeAPK(
-    JNIEnv* env,
-    jobject,
-    jstring filePath
-) {
-    const char* path = env->GetStringUTFChars(filePath, nullptr);
+static bool makeDirectories(const std::string& path) {
+    std::string current;
 
-    if (!path) {
-        return env->NewStringUTF("Erro ao receber o caminho.");
+    for (char c : path) {
+        current += c;
+
+        if (c == '/') {
+            if (!current.empty()) mkdir(current.c_str(), 0777);
+        }
     }
 
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
-    env->ReleaseStringUTFChars(filePath, path);
+    return mkdir(path.c_str(), 0777) == 0 ||
+           errno == EEXIST;
+}
+
+static bool safeName(const std::string& name) {
+    if (name.empty() || name[0] == '/' ||
+        name.find('\\') != std::string::npos) {
+        return false;
+    }
+
+    std::stringstream ss(name);
+    std::string part;
+
+    while (std::getline(ss, part, '/')) {
+        if (part == "..") return false;
+    }
+
+    return true;
+}
+
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_com_apk2psp_MainActivity_extractAPK(
+    JNIEnv* env,
+    jobject,
+    jstring filePath,
+    jstring outputPath
+) {
+    const char* apkPath = env->GetStringUTFChars(filePath, nullptr);
+    const char* outPath = env->GetStringUTFChars(outputPath, nullptr);
+
+    if (!apkPath || !outPath) {
+        if (apkPath) env->ReleaseStringUTFChars(filePath, apkPath);
+        if (outPath) env->ReleaseStringUTFChars(outputPath, outPath);
+        return env->NewStringUTF("Erro ao receber os caminhos.");
+    }
+
+    std::string apk(apkPath);
+    std::string destination(outPath);
+
+    env->ReleaseStringUTFChars(filePath, apkPath);
+    env->ReleaseStringUTFChars(outputPath, outPath);
+
+    std::ifstream file(apk, std::ios::binary | std::ios::ate);
 
     if (!file.is_open()) {
         return env->NewStringUTF("Não foi possível abrir o APK.");
@@ -40,13 +82,10 @@ Java_com_apk2psp_MainActivity_analyzeAPK(
     std::streamsize fileSize = file.tellg();
 
     if (fileSize < 22) {
-        return env->NewStringUTF("Arquivo muito pequeno para ser um APK válido.");
+        return env->NewStringUTF("APK inválido ou muito pequeno.");
     }
 
-    size_t tailSize = static_cast<size_t>(
-        std::min<std::streamsize>(fileSize, 65557)
-    );
-
+    size_t tailSize = std::min<std::streamsize>(fileSize, 65557);
     std::vector<unsigned char> tail(tailSize);
 
     file.seekg(fileSize - tailSize);
@@ -62,115 +101,151 @@ Java_com_apk2psp_MainActivity_analyzeAPK(
     }
 
     if (eocd < 0) {
-        return env->NewStringUTF("Estrutura ZIP não encontrada no APK.");
+        return env->NewStringUTF("Índice ZIP não encontrado.");
     }
 
-    uint16_t totalEntries = read16(&tail[eocd + 10]);
+    uint16_t entries = read16(&tail[eocd + 10]);
     uint32_t centralOffset = read32(&tail[eocd + 16]);
+
+    if (!makeDirectories(destination)) {
+        return env->NewStringUTF("Não foi possível criar a pasta de saída.");
+    }
 
     file.clear();
     file.seekg(centralOffset);
 
-    int assets = 0;
-    int libraries = 0;
-    int images = 0;
-    int sounds = 0;
-    int otherFiles = 0;
+    int extracted = 0;
+    int skipped = 0;
+    int failed = 0;
 
-    std::vector<std::string> importantFiles;
-
-    for (uint32_t i = 0; i < totalEntries; i++) {
+    for (uint32_t i = 0; i < entries; i++) {
         unsigned char header[46];
 
         file.read(reinterpret_cast<char*>(header), 46);
 
-        if (!file || read32(header) != 0x02014b50) {
-            break;
-        }
+        if (!file || read32(header) != 0x02014b50) break;
 
+        uint16_t flags = read16(&header[8]);
+        uint16_t method = read16(&header[10]);
+        uint32_t compressedSize = read32(&header[20]);
         uint32_t uncompressedSize = read32(&header[24]);
         uint16_t nameLength = read16(&header[28]);
         uint16_t extraLength = read16(&header[30]);
         uint16_t commentLength = read16(&header[32]);
+        uint32_t localOffset = read32(&header[42]);
 
         std::string name(nameLength, '\0');
-
         file.read(&name[0], nameLength);
 
         if (!file) break;
 
         file.seekg(extraLength + commentLength, std::ios::cur);
 
-        std::string lower = name;
+        if (!safeName(name) || (flags & 1) ||
+            uncompressedSize > 128 * 1024 * 1024) {
+            skipped++;
+            continue;
+        }
 
-        std::transform(
-            lower.begin(),
-            lower.end(),
-            lower.begin(),
-            [](unsigned char c) {
-                return static_cast<char>(std::tolower(c));
+        if (!name.empty() && name.back() == '/') {
+            makeDirectories(destination + "/" + name);
+            continue;
+        }
+
+        if (method != 0 && method != 8) {
+            skipped++;
+            continue;
+        }
+
+        file.clear();
+        file.seekg(localOffset);
+
+        unsigned char local[30];
+        file.read(reinterpret_cast<char*>(local), 30);
+
+        if (!file || read32(local) != 0x04034b50) {
+            failed++;
+            file.clear();
+            file.seekg(centralOffset);
+            continue;
+        }
+
+        uint16_t localNameLength = read16(&local[26]);
+        uint16_t localExtraLength = read16(&local[28]);
+
+        file.seekg(localNameLength + localExtraLength, std::ios::cur);
+
+        std::vector<unsigned char> compressed(compressedSize);
+        file.read(reinterpret_cast<char*>(compressed.data()), compressedSize);
+
+        if (!file) {
+            failed++;
+            file.clear();
+            file.seekg(centralOffset);
+            continue;
+        }
+
+        std::vector<unsigned char> output(uncompressedSize);
+
+        bool success = false;
+
+        if (method == 0 && compressedSize == uncompressedSize) {
+            output = compressed;
+            success = true;
+        } else if (method == 8) {
+            z_stream stream = {};
+
+            stream.next_in = compressed.data();
+            stream.avail_in = compressedSize;
+            stream.next_out = output.data();
+            stream.avail_out = uncompressedSize;
+
+            if (inflateInit2(&stream, -MAX_WBITS) == Z_OK) {
+                success = inflate(&stream, Z_FINISH) == Z_STREAM_END &&
+                          stream.total_out == uncompressedSize;
+                inflateEnd(&stream);
             }
-        );
+        }
 
-        if (lower.find("assets/") == 0) {
-            assets++;
-        } else if (lower.find("lib/") == 0) {
-            libraries++;
+        if (!success) {
+            failed++;
+            file.clear();
+            file.seekg(centralOffset);
+            continue;
+        }
+
+        std::string fullPath = destination + "/" + name;
+        size_t slash = fullPath.find_last_of('/');
+
+        if (slash != std::string::npos) {
+            makeDirectories(fullPath.substr(0, slash));
+        }
+
+        std::ofstream out(fullPath, std::ios::binary);
+
+        if (out.is_open()) {
+            out.write(
+                reinterpret_cast<const char*>(output.data()),
+                output.size()
+            );
+
+            if (out.good()) extracted++;
+            else failed++;
         } else {
-            otherFiles++;
+            failed++;
         }
 
-        if (lower.find(".png") != std::string::npos ||
-            lower.find(".jpg") != std::string::npos ||
-            lower.find(".webp") != std::string::npos) {
-            images++;
-        }
-
-        if (lower.find(".ogg") != std::string::npos ||
-            lower.find(".mp3") != std::string::npos ||
-            lower.find(".wav") != std::string::npos ||
-            lower.find(".m4a") != std::string::npos) {
-            sounds++;
-        }
-
-        if (importantFiles.size() < 25) {
-            importantFiles.push_back(name);
-        }
+        file.clear();
+        file.seekg(centralOffset);
     }
 
     std::ostringstream result;
 
-    result << "ANÁLISE DO APK CONCLUÍDA\n\n";
-
-    result << "Tamanho: "
-           << (fileSize / 1024)
-           << " KB\n";
-
-    result << "Arquivos ZIP: "
-           << totalEntries << "\n";
-
-    result << "Arquivos em assets: "
-           << assets << "\n";
-
-    result << "Bibliotecas: "
-           << libraries << "\n";
-
-    result << "Outros arquivos: "
-           << otherFiles << "\n";
-
-    result << "Imagens identificadas: "
-           << images << "\n";
-
-    result << "Áudios identificados: "
-           << sounds << "\n\n";
-
-    result << "PRIMEIROS ARQUIVOS ENCONTRADOS:\n";
-
-    for (const auto& name : importantFiles) {
-        result << "- " << name << "\n";
-    }
-
-    result << "\nAnálise inicial realizada em C++.";
+    result << "EXTRAÇÃO CONCLUÍDA\n\n";
+    result << "Arquivos extraídos: " << extracted << "\n";
+    result << "Arquivos ignorados: " << skipped << "\n";
+    result << "Falhas: " << failed << "\n\n";
+    result << "Pasta: " << destination;
 
     return env->NewStringUTF(result.str().c_str());
 }
