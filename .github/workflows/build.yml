@@ -23,6 +23,9 @@ jobs:
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v3
 
+      - name: Aceitar licenças Android
+        run: yes | sdkmanager --licenses
+
       - name: Instalar CMake e NDK
         run: |
           sdkmanager "cmake;3.22.1" "ndk;27.2.12479018"
