@@ -1,14 +1,20 @@
-#include <iostream>
+#include <jni.h>
 #include <string>
 
-class APKReader {
-public:
-    bool open(const std::string& path) {
-        std::cout << "APK selecionado: " << path << std::endl;
-        return true;
-    }
+extern "C"
+JNIEXPORT jstring JNICALL
+Java_com_apk2psp_MainActivity_analyzeAPK(
+    JNIEnv* env,
+    jobject,
+    jstring filePath
+) {
+    const char* path = env->GetStringUTFChars(filePath, nullptr);
 
-    void analyze() {
-        std::cout << "Analisador APK2PSP iniciado." << std::endl;
-    }
-};
+    std::string result = "APK2PSP C++ iniciado!\n";
+    result += "Arquivo recebido: ";
+    result += path;
+
+    env->ReleaseStringUTFChars(filePath, path);
+
+    return env->NewStringUTF(result.c_str());
+}
