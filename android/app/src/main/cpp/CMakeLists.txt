@@ -6,6 +6,7 @@ add_library(
     apk2psp
     SHARED
     ../../../../../native/apk_reader.cpp
+    ../../../../../native/pbp_writer.cpp
 )
 
 target_compile_features(apk2psp PRIVATE cxx_std_17)
