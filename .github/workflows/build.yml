@@ -1,4 +1,4 @@
-name: APK2PSP Android Build
+name: APK2PSP Build
 
 on:
   workflow_dispatch:
@@ -7,7 +7,8 @@ on:
       - main
 
 jobs:
-  build:
+  android:
+    name: Compilar APK Android
     runs-on: ubuntu-latest
 
     env:
@@ -45,3 +46,24 @@ jobs:
         with:
           name: APK2PSP-Android
           path: android/app/build/outputs/apk/debug/*.apk
+
+  psp:
+    name: Compilar jogo PSP
+    runs-on: ubuntu-latest
+    container:
+      image: pspdev/pspdev:latest
+
+    steps:
+      - name: Baixar repositório
+        uses: actions/checkout@v4
+
+      - name: Compilar programa PSP
+        run: |
+          cd psp
+          make
+
+      - name: Salvar EBOOT.PBP
+        uses: actions/upload-artifact@v4
+        with:
+          name: APK2PSP-PSP
+          path: psp/EBOOT.PBP
