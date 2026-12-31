@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Bundle
 import android.content.Intent
 import android.net.Uri
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
@@ -27,6 +28,12 @@ class MainActivity : Activity() {
     }
 
     private external fun analyzeAPK(filePath: String): String
+
+    private external fun extractAPK(
+        filePath: String,
+        outputPath: String
+    ): String
+
     private external fun createEmptyPBP(outputPath: String): Boolean
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,13 +56,34 @@ class MainActivity : Activity() {
             val uri = apkUri
 
             if (uri == null) {
-                Toast.makeText(this, "Importe um APK primeiro!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    this,
+                    "Importe um APK primeiro!",
+                    Toast.LENGTH_SHORT
+                ).show()
                 return@setOnClickListener
             }
 
-            try {
-                progress.visibility = android.view.View.VISIBLE
+            analyzeAndExtract(uri)
+        }
 
+        findViewById<Button>(R.id.export).setOnClickListener {
+            Toast.makeText(
+                this,
+                "A exportação do jogo PSP ainda está em desenvolvimento.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private fun analyzeAndExtract(uri: Uri) {
+
+        progress.visibility = View.VISIBLE
+        fileInfo.text = "Preparando análise do APK..."
+
+        Thread {
+
+            try {
                 val apkFile = File(cacheDir, "jogo_importado.apk")
 
                 contentResolver.openInputStream(uri)?.use { input ->
@@ -64,39 +92,66 @@ class MainActivity : Activity() {
                     }
                 } ?: throw Exception("Não foi possível abrir o APK.")
 
-                val result = analyzeAPK(apkFile.absolutePath)
-                fileInfo.text = result
+                val analysis = analyzeAPK(apkFile.absolutePath)
 
-                Toast.makeText(
-                    this,
-                    "APK enviado ao C++!",
-                    Toast.LENGTH_LONG
-                ).show()
+                val outputDirectory = File(
+                    getExternalFilesDir(null),
+                    "APK2PSP/RecursosExtraidos"
+                )
+
+                if (!outputDirectory.exists() &&
+                    !outputDirectory.mkdirs()) {
+                    throw Exception("Não foi possível criar a pasta de saída.")
+                }
+
+                val extraction = extractAPK(
+                    apkFile.absolutePath,
+                    outputDirectory.absolutePath
+                )
+
+                runOnUiThread {
+                    fileInfo.text =
+                        "$analysis\n\n$extraction\n\n" +
+                        "Recursos disponíveis em:\n" +
+                        outputDirectory.absolutePath
+
+                    progress.visibility = View.GONE
+
+                    Toast.makeText(
+                        this,
+                        "Análise e extração finalizadas!",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
 
             } catch (e: Exception) {
-                fileInfo.text = "Erro na análise:\n${e.message}"
-            } finally {
-                progress.visibility = android.view.View.GONE
-            }
-        }
 
-        findViewById<Button>(R.id.export).setOnClickListener {
-            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
-            intent.addCategory(Intent.CATEGORY_OPENABLE)
-            intent.type = "application/octet-stream"
-            intent.putExtra(Intent.EXTRA_TITLE, "EBOOT.PBP")
-            startActivityForResult(intent, 3)
-        }
+                runOnUiThread {
+                    fileInfo.text = "ERRO:\n${e.message}"
+                    progress.visibility = View.GONE
+
+                    Toast.makeText(
+                        this,
+                        "Falha ao analisar o APK.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }.start()
     }
 
     private fun selectFile(type: Int) {
+
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+
         intent.type = if (type == 1) {
             "application/vnd.android.package-archive"
         } else {
             "*/*"
         }
+
         intent.addCategory(Intent.CATEGORY_OPENABLE)
+
         startActivityForResult(intent, type)
     }
 
@@ -108,11 +163,14 @@ class MainActivity : Activity() {
     ) {
         super.onActivityResult(requestCode, resultCode, data)
 
-        if (resultCode != RESULT_OK || data?.data == null) return
+        if (resultCode != RESULT_OK || data?.data == null) {
+            return
+        }
 
         val uri = data.data!!
 
         when (requestCode) {
+
             1 -> {
                 apkUri = uri
                 fileInfo.text = "APK selecionado:\n$uri"
@@ -120,41 +178,12 @@ class MainActivity : Activity() {
 
             2 -> {
                 dataUri = uri
-                Toast.makeText(this, "Dados selecionados!", Toast.LENGTH_SHORT).show()
-            }
 
-            3 -> {
-                val outputPath = cacheDir.absolutePath + "/EBOOT.PBP"
-                val success = createEmptyPBP(outputPath)
-
-                if (success) {
-                    try {
-                        contentResolver.openOutputStream(uri)?.use { output ->
-                            File(outputPath).inputStream().use { input ->
-                                input.copyTo(output)
-                            }
-                        }
-
-                        Toast.makeText(
-                            this,
-                            "EBOOT.PBP exportado! (estrutura vazia de teste)",
-                            Toast.LENGTH_LONG
-                        ).show()
-
-                    } catch (e: Exception) {
-                        Toast.makeText(
-                            this,
-                            "Erro ao salvar: ${e.message}",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                } else {
-                    Toast.makeText(
-                        this,
-                        "Falha ao criar o PBP.",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
+                Toast.makeText(
+                    this,
+                    "Dados selecionados!",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         }
     }
