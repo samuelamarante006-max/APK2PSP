@@ -1,7 +1,7 @@
+#include <jni.h>
 #include <cstdint>
 #include <fstream>
 #include <string>
-#include <vector>
 
 class PBPWriter {
 public:
@@ -46,3 +46,28 @@ public:
         return true;
     }
 };
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_apk2psp_MainActivity_createEmptyPBP(
+    JNIEnv* env,
+    jobject,
+    jstring outputPath
+) {
+
+    const char* path = env->GetStringUTFChars(
+        outputPath,
+        nullptr
+    );
+
+    PBPWriter writer;
+
+    bool result = writer.create(path);
+
+    env->ReleaseStringUTFChars(
+        outputPath,
+        path
+    );
+
+    return result ? JNI_TRUE : JNI_FALSE;
+}
