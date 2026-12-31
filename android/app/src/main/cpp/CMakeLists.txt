@@ -12,17 +12,19 @@ add_library(
 target_compile_features(apk2psp PRIVATE cxx_std_17)
 
 find_library(
-    log-lib
+    LOG_LIBRARY
     log
+    REQUIRED
 )
 
 find_library(
-    z-lib
+    ZLIB_LIBRARY
     z
+    REQUIRED
 )
 
 target_link_libraries(
     apk2psp
-    ${log-lib}
-    ${z-lib}
+    ${LOG_LIBRARY}
+    ${ZLIB_LIBRARY}
 )
