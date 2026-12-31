@@ -27,6 +27,8 @@ class MainActivity : Activity() {
 
     private external fun analyzeAPK(filePath: String): String
 
+    private external fun createEmptyPBP(outputPath: String): Boolean
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -54,7 +56,14 @@ class MainActivity : Activity() {
         }
 
         findViewById<Button>(R.id.export).setOnClickListener {
-            Toast.makeText(this, "Exportação ainda será implementada.", Toast.LENGTH_SHORT).show()
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
+            intent.addCategory(Intent.CATEGORY_OPENABLE)
+            intent.type = "application/octet-stream"
+            intent.putExtra(
+                Intent.EXTRA_TITLE,
+                "EBOOT.PBP"
+            )
+            startActivityForResult(intent, 3)
         }
     }
 
@@ -70,18 +79,63 @@ class MainActivity : Activity() {
     }
 
     @Deprecated("Deprecated in Android API")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?
+    ) {
         super.onActivityResult(requestCode, resultCode, data)
 
-        if (resultCode == RESULT_OK && data?.data != null) {
-            val uri = data.data!!
+        if (resultCode != RESULT_OK || data?.data == null) {
+            return
+        }
 
-            if (requestCode == 1) {
+        val uri = data.data!!
+
+        when (requestCode) {
+            1 -> {
                 apkUri = uri
                 fileInfo.text = "APK selecionado:\n$uri"
-            } else if (requestCode == 2) {
+            }
+
+            2 -> {
                 dataUri = uri
                 Toast.makeText(this, "Dados selecionados!", Toast.LENGTH_SHORT).show()
+            }
+
+            3 -> {
+                val outputPath = cacheDir.absolutePath + "/EBOOT.PBP"
+
+                val success = createEmptyPBP(outputPath)
+
+                if (success) {
+                    try {
+                        contentResolver.openOutputStream(uri)?.use { output ->
+                            java.io.File(outputPath).inputStream().use { input ->
+                                input.copyTo(output)
+                            }
+                        }
+
+                        Toast.makeText(
+                            this,
+                            "EBOOT.PBP exportado! (estrutura vazia de teste)",
+                            Toast.LENGTH_LONG
+                        ).show()
+
+                    } catch (e: Exception) {
+                        Toast.makeText(
+                            this,
+                            "Erro ao salvar: ${e.message}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                } else {
+                    Toast.makeText(
+                        this,
+                        "Falha ao criar o PBP.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             }
         }
     }
