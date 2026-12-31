@@ -10,6 +10,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
 
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+
     steps:
       - name: Baixar repositório
         uses: actions/checkout@v4
@@ -20,17 +23,16 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Aceitar licenças Android
         run: |
           set +o pipefail
-          yes | sdkmanager --licenses
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
 
       - name: Instalar CMake e NDK
         run: |
-          sdkmanager "cmake;3.22.1" "ndk;27.2.12479018"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "cmake;3.22.1" \
+            "ndk;27.2.12479018"
 
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
