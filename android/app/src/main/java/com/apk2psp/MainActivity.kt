@@ -9,6 +9,7 @@ import android.widget.EditText
 import android.widget.TextView
 import android.widget.ProgressBar
 import android.widget.Toast
+import java.io.File
 
 class MainActivity : Activity() {
 
@@ -26,7 +27,6 @@ class MainActivity : Activity() {
     }
 
     private external fun analyzeAPK(filePath: String): String
-
     private external fun createEmptyPBP(outputPath: String): Boolean
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,12 +46,37 @@ class MainActivity : Activity() {
         }
 
         findViewById<Button>(R.id.analyze).setOnClickListener {
-            if (apkUri == null) {
+            val uri = apkUri
+
+            if (uri == null) {
                 Toast.makeText(this, "Importe um APK primeiro!", Toast.LENGTH_SHORT).show()
-            } else {
-                val result = analyzeAPK(apkUri.toString())
+                return@setOnClickListener
+            }
+
+            try {
+                progress.visibility = android.view.View.VISIBLE
+
+                val apkFile = File(cacheDir, "jogo_importado.apk")
+
+                contentResolver.openInputStream(uri)?.use { input ->
+                    apkFile.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                } ?: throw Exception("Não foi possível abrir o APK.")
+
+                val result = analyzeAPK(apkFile.absolutePath)
                 fileInfo.text = result
-                Toast.makeText(this, "Comunicação com C++ funcionando!", Toast.LENGTH_LONG).show()
+
+                Toast.makeText(
+                    this,
+                    "APK enviado ao C++!",
+                    Toast.LENGTH_LONG
+                ).show()
+
+            } catch (e: Exception) {
+                fileInfo.text = "Erro na análise:\n${e.message}"
+            } finally {
+                progress.visibility = android.view.View.GONE
             }
         }
 
@@ -59,10 +84,7 @@ class MainActivity : Activity() {
             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
             intent.addCategory(Intent.CATEGORY_OPENABLE)
             intent.type = "application/octet-stream"
-            intent.putExtra(
-                Intent.EXTRA_TITLE,
-                "EBOOT.PBP"
-            )
+            intent.putExtra(Intent.EXTRA_TITLE, "EBOOT.PBP")
             startActivityForResult(intent, 3)
         }
     }
@@ -86,9 +108,7 @@ class MainActivity : Activity() {
     ) {
         super.onActivityResult(requestCode, resultCode, data)
 
-        if (resultCode != RESULT_OK || data?.data == null) {
-            return
-        }
+        if (resultCode != RESULT_OK || data?.data == null) return
 
         val uri = data.data!!
 
@@ -105,13 +125,12 @@ class MainActivity : Activity() {
 
             3 -> {
                 val outputPath = cacheDir.absolutePath + "/EBOOT.PBP"
-
                 val success = createEmptyPBP(outputPath)
 
                 if (success) {
                     try {
                         contentResolver.openOutputStream(uri)?.use { output ->
-                            java.io.File(outputPath).inputStream().use { input ->
+                            File(outputPath).inputStream().use { input ->
                                 input.copyTo(output)
                             }
                         }
