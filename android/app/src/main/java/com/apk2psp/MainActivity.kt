@@ -19,6 +19,14 @@ class MainActivity : Activity() {
     private var apkUri: Uri? = null
     private var dataUri: Uri? = null
 
+    companion object {
+        init {
+            System.loadLibrary("apk2psp")
+        }
+    }
+
+    private external fun analyzeAPK(filePath: String): String
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -39,7 +47,9 @@ class MainActivity : Activity() {
             if (apkUri == null) {
                 Toast.makeText(this, "Importe um APK primeiro!", Toast.LENGTH_SHORT).show()
             } else {
-                Toast.makeText(this, "Análise ainda será implementada.", Toast.LENGTH_SHORT).show()
+                val result = analyzeAPK(apkUri.toString())
+                fileInfo.text = result
+                Toast.makeText(this, "Comunicação com C++ funcionando!", Toast.LENGTH_LONG).show()
             }
         }
 
@@ -50,7 +60,11 @@ class MainActivity : Activity() {
 
     private fun selectFile(type: Int) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
-        intent.type = if (type == 1) "application/vnd.android.package-archive" else "*/*"
+        intent.type = if (type == 1) {
+            "application/vnd.android.package-archive"
+        } else {
+            "*/*"
+        }
         intent.addCategory(Intent.CATEGORY_OPENABLE)
         startActivityForResult(intent, type)
     }
