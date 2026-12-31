@@ -1,3 +1,4 @@
+
 name: APK2PSP Android Build
 
 on:
@@ -24,7 +25,9 @@ jobs:
         uses: android-actions/setup-android@v3
 
       - name: Aceitar licenças Android
-        run: yes | sdkmanager --licenses
+        run: |
+          set +o pipefail
+          yes | sdkmanager --licenses
 
       - name: Instalar CMake e NDK
         run: |
