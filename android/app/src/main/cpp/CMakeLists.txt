@@ -16,7 +16,13 @@ find_library(
     log
 )
 
+find_library(
+    z-lib
+    z
+)
+
 target_link_libraries(
     apk2psp
     ${log-lib}
+    ${z-lib}
 )
